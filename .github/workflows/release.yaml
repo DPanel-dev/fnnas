@@ -21,7 +21,7 @@ jobs:
         id: prep
         run: |
           # 1. 移除开头的 v
-          RAW_VER=${{ github.ref_name }}
+          RAW_VER="$GITHUB_REF_NAME"
           
           # 2. 统计点 (.) 的个数
           DOT_COUNT=$(echo "$RAW_VER" | tr -cd '.' | wc -c)
@@ -36,13 +36,10 @@ jobs:
           echo "VERSION_TAG=$VERSION_TAG" >> $GITHUB_ENV
           echo "🚀 Computed Version: $VERSION_TAG"
 
-      - name: Pack
+      - name: Install fnpack
         run: |
-          # 直接使用上一步存入 env 的 VERSION_TAG
-          echo "Using Version: $VERSION_TAG"
-
           # 下载打包工具
-          curl -L -o /usr/local/bin/fnpack https://github.com/DPanel-dev/actions/releases/download/build-toolchain/amd64-linux-fnpack
+          curl -fL -o /usr/local/bin/fnpack https://github.com/DPanel-dev/actions/releases/download/build-toolchain/amd64-linux-fnpack
           chmod +x /usr/local/bin/fnpack
           {
             echo '### fnpack 版本'
@@ -51,9 +48,25 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Import fnpack signing certificate
+        env:
+          FNNAS_DEV_KEY: ${{ secrets.FNNAS_DEV_KEY }}
+          FNNAS_DEV_SCR: ${{ secrets.FNNAS_DEV_SCR }}
+        run: |
+          set -eu
+          : "${FNNAS_DEV_KEY:?Missing FNNAS_DEV_KEY}" "${FNNAS_DEV_SCR:?Missing FNNAS_DEV_SCR}"
+          umask 077
+          cert_dir=$(mktemp -d "$RUNNER_TEMP/fnpack-signing.XXXXXX")
+          trap 'rm -rf -- "$cert_dir"' EXIT
+          printf '%s\n' "$FNNAS_DEV_KEY" > "$cert_dir/developer.key"
+          printf '%s\n' "$FNNAS_DEV_SCR" > "$cert_dir/developer.crt"
+          fnpack cert import -key "$cert_dir/developer.key" -crt "$cert_dir/developer.crt"
+
+      - name: Pack signed applications
+        run: |
           # --- 1. 处理 amd64 ---
           echo "📦 Processing amd64..."
-          curl -L -o dpanel-amd64 https://github.com/donknap/dpanel/releases/download/${{ github.ref_name }}/dpanel-ce-gnu-amd64 
+          curl -fL -o dpanel-amd64 "https://github.com/donknap/dpanel/releases/download/$GITHUB_REF_NAME/dpanel-ce-gnu-amd64"
           mkdir -p app/server
           cp dpanel-amd64 app/server/dpanel
 
@@ -61,14 +74,14 @@ jobs:
           sed -i "s/#os_min_version/${OS_MIN_VERSION}/g" manifest
           sed -i "s/#platform/x86/g" manifest
 
-          fnpack build --nosign
+          fnpack build
           mv dpanel.fpk dpanel-amd64.fpk
 
           # --- 2. 处理 arm64 ---
           echo "📦 Processing arm64..."
           git checkout manifest # 恢复 manifest 模版
           
-          curl -L -o dpanel-arm64 https://github.com/donknap/dpanel/releases/download/${{ github.ref_name }}/dpanel-ce-gnu-arm64 
+          curl -fL -o dpanel-arm64 "https://github.com/donknap/dpanel/releases/download/$GITHUB_REF_NAME/dpanel-ce-gnu-arm64"
           mkdir -p app/server
           cp dpanel-arm64 app/server/dpanel
 
@@ -76,7 +89,7 @@ jobs:
           sed -i "s/#os_min_version/${OS_MIN_VERSION}/g" manifest
           sed -i "s/#platform/arm/g" manifest
 
-          fnpack build --nosign
+          fnpack build
           mv dpanel.fpk dpanel-arm64.fpk
 
       - name: Upload Release
