@@ -1,0 +1,16 @@
+appname               = dpanel
+version               = {{version}}
+display_name          = DPanel
+desc                  = {{description}}
+platform              = {{platform}}
+source                = thirdparty
+
+maintainer            = DPanel-dev
+maintainer_url        = https://github.com/DPanel-dev
+distributor           = DPanel-dev
+distributor_url       = https://dpanel.cc
+
+os_min_version        = {{os_min_version}}
+
+desktop_uidir         = ui
+desktop_applaunchname = dpanel.Application

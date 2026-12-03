@@ -20,21 +20,9 @@ jobs:
       - name: Prepare Version Env
         id: prep
         run: |
-          # 1. 移除开头的 v
-          RAW_VER="$GITHUB_REF_NAME"
-          
-          # 2. 统计点 (.) 的个数
-          DOT_COUNT=$(echo "$RAW_VER" | tr -cd '.' | wc -c)
-          
-          # 3. 计算 VERSION_TAG: 如果是 4 段(eg: v1.9.3.1)，则将最后一个点换成 - (v1.9.3-1)
-          if [ "$DOT_COUNT" -eq 3 ]; then
-            VERSION_TAG="${RAW_VER%.*}-${RAW_VER##*.}"
-          else
-            VERSION_TAG="$RAW_VER"
-          fi
-
-          # 使用 GitHub Actions 的工作流运行序号作为构建号，例如 1.11.3-51。
-          VERSION_TAG="${VERSION_TAG}-${GITHUB_RUN_NUMBER}"
+          # FPK 只允许一个数字修订号。四段上游 tag 仍用于下载；包版本统一使用 x.y.z-run。
+          [[ $GITHUB_REF_NAME =~ ^v([0-9]+\.[0-9]+\.[0-9]+)([.-][0-9]+)?$ ]] || exit 1
+          VERSION_TAG="v${BASH_REMATCH[1]}-${GITHUB_RUN_NUMBER}"
           
           echo "VERSION_TAG=$VERSION_TAG" >> $GITHUB_ENV
           echo "🚀 Computed Version: $VERSION_TAG"
@@ -67,33 +55,18 @@ jobs:
 
       - name: Pack signed applications
         run: |
-          # --- 1. 处理 amd64 ---
-          echo "📦 Processing amd64..."
-          curl -fL -o dpanel-amd64 "https://github.com/donknap/dpanel/releases/download/$GITHUB_REF_NAME/dpanel-ce-gnu-amd64"
-          mkdir -p app/server
-          cp dpanel-amd64 app/server/dpanel
-
-          sed -i "s/#version/${VERSION_TAG#v}/g" manifest
-          sed -i "s/#os_min_version/${OS_MIN_VERSION}/g" manifest
-          sed -i "s/#platform/x86/g" manifest
-
-          fnpack build
-          mv dpanel.fpk dpanel-amd64.fpk
-
-          # --- 2. 处理 arm64 ---
-          echo "📦 Processing arm64..."
-          git checkout manifest # 恢复 manifest 模版
-          
-          curl -fL -o dpanel-arm64 "https://github.com/donknap/dpanel/releases/download/$GITHUB_REF_NAME/dpanel-ce-gnu-arm64"
-          mkdir -p app/server
-          cp dpanel-arm64 app/server/dpanel
-
-          sed -i "s/#version/${VERSION_TAG#v}/g" manifest
-          sed -i "s/#os_min_version/${OS_MIN_VERSION}/g" manifest
-          sed -i "s/#platform/arm/g" manifest
-
-          fnpack build
-          mv dpanel.fpk dpanel-arm64.fpk
+          binary=package/app/server/dpanel
+          for arch in amd64 arm64; do
+            curl -fL -o "$binary" "https://github.com/donknap/dpanel/releases/download/$GITHUB_REF_NAME/dpanel-ce-gnu-$arch"
+            case "$arch" in
+              amd64) machine="Advanced Micro Devices X86-64" ;;
+              arm64) machine="AArch64" ;;
+            esac
+            header=$(LC_ALL=C readelf -h "$binary")
+            grep -Eq "Machine: +$machine$" <<< "$header"
+            ./fnpack build ./package VERSION="$VERSION_TAG" OS_MIN_VERSION="$OS_MIN_VERSION"
+            test -s "dpanel-$arch.fpk" && test -s "dpanel-fygo-$arch.fpk" || exit 1
+          done
 
       - name: Upload Release
         uses: softprops/action-gh-release@v3
@@ -102,6 +75,8 @@ jobs:
           files: |
             dpanel-amd64.fpk
             dpanel-arm64.fpk
+            dpanel-fygo-amd64.fpk
+            dpanel-fygo-arm64.fpk
           prerelease: false
 
       - name: Release and Sync to FnDepot
@@ -111,7 +86,7 @@ jobs:
         run: |
           # --- 1. 上传文件到当前仓库 Release ---
           echo "📤 上传文件到 donknap/dpanel Release..."
-          gh release upload "$TAG_NAME" dpanel-amd64.fpk dpanel-arm64.fpk --repo donknap/dpanel --clobber
+          gh release upload "$TAG_NAME" dpanel-amd64.fpk dpanel-arm64.fpk dpanel-fygo-amd64.fpk dpanel-fygo-arm64.fpk --repo donknap/dpanel --clobber
 
           # 以实际发布的 FPK 为准，读取每个架构的下载地址、字节数和 SHA-256。
           RELEASE_JSON="$RUNNER_TEMP/dpanel-release.json"

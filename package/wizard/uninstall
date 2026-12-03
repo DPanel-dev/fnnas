@@ -1,0 +1,37 @@
+[
+  {
+    "stepTitle": "{{uninstallTitle}}",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "{{uninstallAdvice}}"
+      },
+      {
+        "type": "radio",
+        "field": "ammds_data_action",
+        "label": "{{dataLabel}}",
+        "initValue": "keep",
+        "options": [
+          {
+            "label": "{{keepData}}",
+            "value": "keep"
+          },
+          {
+            "label": "{{deleteData}}",
+            "value": "delete"
+          }
+        ],
+        "rules": [
+          {
+            "required": true,
+            "message": "{{dataRequired}}"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "{{deleteWarning}}"
+      }
+    ]
+  }
+]

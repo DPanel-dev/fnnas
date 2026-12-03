@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C COPYFILE_DISABLE=1
+
+fail() { printf 'fnpack: %s\n' "$*" >&2; exit 1; }
+usage='Usage: ./fnpack build [package-directory] [VERSION=v1.11.3] [OS_MIN_VERSION=1.1.31]'
+version=${VERSION:-}
+os_min_version=${OS_MIN_VERSION:-1.1.31}
+unsigned=false
+package_dir=''
+case ${1:-} in build) shift ;; -h|--help) printf '%s\n' "$usage"; exit 0 ;; *) fail "$usage" ;; esac
+while (($#)); do
+    arg=$1
+    shift
+    case "$arg" in
+        VERSION=*) version=${arg#*=}; [[ -n $version ]] || fail 'VERSION cannot be empty.' ;;
+        OS_MIN_VERSION=*) os_min_version=${arg#*=} ;;
+        -h|--help) printf '%s\n' "$usage"; exit 0 ;;
+        -*|*=*) fail "$usage" ;;
+        *) [[ -z $package_dir ]] || fail "$usage"; package_dir=$arg ;;
+    esac
+done
+root=$(CDPATH= cd -- "${package_dir:-.}" && pwd -P) || fail "Invalid package directory: $package_dir"
+[[ -f $root/manifest && -d $root/app ]] || fail "Expected manifest and app/ in $root (from the repository root, pass ./package)."
+locales_dir=$(CDPATH= cd -- "$(dirname "$0")/locales" && pwd -P) || fail 'Missing locales/ next to fnpack.'
+binary=$root/app/server/dpanel
+if [[ -z $version ]]; then
+    version=1.0.0
+    unsigned=true
+else
+    version=${version#v}
+    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$ ]] || fail "Invalid VERSION (expected x.y.z[-r]): $version"
+fi
+[[ $os_min_version =~ ^[0-9]+([.][0-9]+)+$ ]] || fail 'Invalid OS_MIN_VERSION.'
+[[ -f $binary ]] || fail "Missing DPanel binary: $binary"
+case "$(file -b "$binary")" in
+    'ELF 64-bit LSB '*x86-64*) arch=amd64; platform=x86 ;;
+    'ELF 64-bit LSB '*aarch64*) arch=arm64; platform=arm ;;
+    *) fail "Expected a Linux amd64 or arm64 binary: $binary" ;;
+esac
+# The wrapper and the official tool have the same name. Never invoke ourselves.
+tool=${FNPACK_BIN:-$(type -P fnpack || true)}
+[[ -f $tool && -x $tool && ! $tool -ef $0 ]] || fail 'Set FNPACK_BIN to the official fnpack executable.'
+tool=$(cd "$(dirname "$tool")" && pwd -P)/$(basename "$tool")
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/dpanel-fpk.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+stage=$work/package
+mkdir -p "$stage/app/server" "$stage/wizard"
+cp -R "$root/cmd" "$root/config" "$root/ICON.PNG" "$root/ICON_256.PNG" "$stage/"
+cp -R "$root/app/ui" "$stage/app/"
+cp "$root/app/server/service.sh" "$stage/app/server/"
+install -m 0755 "$binary" "$stage/app/server/dpanel"
+
+# Read manifest as one raw string; parse wizard JSON so jq escapes translated values.
+template() {
+    local -a opts=()
+    case "$2" in
+        text) opts=(-Rsj) ;;
+        json) opts=(-M) ;;
+        *) fail "Unknown template format: $2" ;;
+    esac
+    jq "${opts[@]}" --argjson data "$1" '
+        def render: gsub("\\{\\{(?<key>[A-Za-z_][A-Za-z0-9_]*)\\}\\}";
+            .key as $k | if ($data | has($k)) then $data[$k] | tostring
+            else error("Undefined placeholder: {{" + $k + "}}") end);
+        if ($data | type) != "object" then error("template data must be a JSON object")
+        else walk(if type == "string" then render else . end) end'
+}
+
+build_locale() (
+    local lang=$1 name=$2 data path
+    data=$(jq -c --arg version "$version" --arg os_min_version "$os_min_version" \
+        --arg platform "$platform" '. + {$version, $os_min_version, $platform}' "$locales_dir/$lang.json")
+    template "$data" text < "$root/manifest" > "$stage/manifest"
+    for path in wizard/install wizard/uninstall; do
+        template "$data" json < "$root/$path" > "$stage/$path"
+    done
+    cd "$stage"
+    if [[ $unsigned == true ]]; then
+        "$tool" build --nosign
+    else
+        "$tool" build
+        tar -xOf dpanel.fpk META-INF/signature.json >/dev/null || fail 'Expected a signed release package.'
+    fi
+    [[ -s dpanel.fpk ]] || fail "No FPK produced for $lang."
+    mv dpanel.fpk "$work/$name"
+)
+
+cn=dpanel-$arch.fpk
+en=dpanel-fygo-$arch.fpk
+build_locale zh-CN "$cn"
+build_locale en-US "$en"
+mv "$work/$cn" "$work/$en" .
+printf './%s\n' "$cn" "$en"

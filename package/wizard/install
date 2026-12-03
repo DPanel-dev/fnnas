@@ -1,0 +1,78 @@
+[
+  {
+    "stepTitle": "{{welcomeTitle}}",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "{{welcomeText}}"
+      },
+      {
+        "helpText": "{{beforeTerms}}<a target=\"_blank\" href=\"{{termsUrl}}\">{{termsTitle}}</a>{{networkAdvice}}",
+        "type": "tips"
+      },
+      {
+        "field": "wizard_agree_terms",
+        "label": "{{agreeTerms}}",
+        "rules": [
+          {
+            "message": "{{termsRequired}}",
+            "required": true
+          }
+        ],
+        "type": "switch"
+      }
+    ]
+  },
+  {
+    "stepTitle": "{{settingsTitle}}",
+    "items": [
+      {
+        "type": "text",
+        "field": "DP_APP_SERVER_PORT",
+        "label": "{{portLabel}}",
+        "initValue": "8086",
+        "rules": [
+          {
+            "required": true,
+            "message": "{{portRequired}}"
+          },
+          {
+            "pattern": "^[0-9]+$",
+            "message": "{{portInvalid}}"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "{{portAdvice}}"
+      },
+      {
+        "field": "DP_INIT_USERNAME",
+        "initValue": "admin",
+        "label": "{{usernameLabel}}",
+        "rules": [
+          {
+            "message": "{{usernameInvalid}}",
+            "pattern": "^[a-zA-Z0-9_]+$"
+          }
+        ],
+        "type": "text"
+      },
+      {
+        "field": "DP_INIT_PASSWORD",
+        "label": "{{passwordLabel}}",
+        "rules": [
+          {
+            "message": "{{passwordInvalid}}",
+            "min": 6
+          }
+        ],
+        "type": "text"
+      },
+      {
+        "type": "tips",
+        "helpText": "{{accountAdvice}}"
+      }
+    ]
+  }
+]
