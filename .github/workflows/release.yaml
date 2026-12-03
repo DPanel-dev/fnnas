@@ -32,6 +32,9 @@ jobs:
           else
             VERSION_TAG="$RAW_VER"
           fi
+
+          # 使用 GitHub Actions 的工作流运行序号作为构建号，例如 1.11.3-51。
+          VERSION_TAG="${VERSION_TAG}-${GITHUB_RUN_NUMBER}"
           
           echo "VERSION_TAG=$VERSION_TAG" >> $GITHUB_ENV
           echo "🚀 Computed Version: $VERSION_TAG"
